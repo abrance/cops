@@ -286,6 +286,12 @@ kubectl -n cops logs deploy/<名字> --tail=50
 有状态单元（如 `model-logcluster`）探的是 `/readyz`：**属主不对**会让 PVC 写不进去，
 表现为 Pod Running 但 readiness 一直不过。见 cloud3.md 迁移 runbook 里的恢复步骤。
 
+### 有状态单元 Pod Ready 但永远起不来（dataserver 型）
+
+如果 rollout 超时、Pod 一直 `0/1`、重启次数每到固定间隔涨 1，并且 `logs` **完全为空**（二进制在启动卡住阶段不写 stdout），
+先按 [dataserver-wal-replay-hang.md](dataserver-wal-replay-hang.md) 抓线程栈与 fd 读进度：
+这类问题是「启动阶段单线程慢活 vs 启动探针预算」的冲突，调大探针只是把杀进程推迟，要按那份手册判断能否隔离 WAL 快速恢复。
+
 ### 公网探活失败但集群内正常
 
 - 域名没解析到目标主机，或解析还没生效：`getent hosts <域名>`。
