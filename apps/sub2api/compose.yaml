@@ -54,6 +54,9 @@ services:
       # 在线更新/价格表需要访问 GitHub；cloud2 直连 GitHub 不稳，走本机已有的出口代理
       UPDATE_PROXY_URL: ${UPDATE_PROXY_URL:-}
       OPS_ENABLED: "true"
+      # 流式早发帧：等上游响应头超过 N 秒就先写 SSE 头 + 注释帧，
+      # 避免 CDN「回源首字节超时」（默认 10s）把连接 reset。0=关闭。
+      GATEWAY_STREAM_EARLY_PING_SECONDS: ${GATEWAY_STREAM_EARLY_PING_SECONDS:-0}
     depends_on:
       postgres:
         condition: service_healthy
