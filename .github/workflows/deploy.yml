@@ -362,6 +362,9 @@ jobs:
           JWT_SECRET: ${{ secrets.SUB2API_JWT_SECRET }}
           TOTP_ENCRYPTION_KEY: ${{ secrets.SUB2API_TOTP_ENCRYPTION_KEY }}
           ADMIN_PASSWORD: ${{ secrets.SUB2API_ADMIN_PASSWORD }}
+          # A6 上游路由池的凭据加密密钥（32 字节 hex）。必须与 k3s 侧一致，
+          # 迁移过来的 a6_token.access_token 密文才能解开；换 key 需重新填写系统访问令牌。
+          A6POOL_ENC_KEY: ${{ secrets.SUB2API_A6POOL_ENC_KEY }}
         run: |
           set -euo pipefail
           unit="${{ matrix.item.scope }}/${{ matrix.item.name }}"
