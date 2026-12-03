@@ -57,6 +57,10 @@ services:
       # 流式早发帧：等上游响应头超过 N 秒就先写 SSE 头 + 注释帧，
       # 避免 CDN「回源首字节超时」（默认 10s）把连接 reset。0=关闭。
       GATEWAY_STREAM_EARLY_PING_SECONDS: ${GATEWAY_STREAM_EARLY_PING_SECONDS:-0}
+      # A6 上游路由池：云端接管调度（2026-12-03 起由 cloud2 负责，k3s 已关闭）。
+      # 加密密钥 A6POOL_ENC_KEY 不入库，放在 /opt/cops/secrets/sub2api.env。
+      A6POOL_ENABLED: ${A6POOL_ENABLED:-false}
+      A6POOL_ENC_KEY: ${A6POOL_ENC_KEY:-}
     depends_on:
       postgres:
         condition: service_healthy
