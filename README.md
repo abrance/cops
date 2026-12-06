@@ -40,8 +40,9 @@
 | `pg` | `pg` | `docker.io/library/postgres:17` | cloud3（k8s）上的 Postgres 17 单副本，集群外入口是 Traefik 的 `pg` 入口（TCP `:5432`，2026-11-18 恢复；另有 ClusterIP `pg.pg.svc:5432`，闸门只有口令 + scram）；**有状态**，PGDATA 在 PVC `data-pg-0`（10Gi，local-path）；pg_hba 收紧到集群 Pod 网段 + scram；备份 CronJob `pg-backup` 每天 03:00 `pg_dump -Fc` → MinIO `pg-backup` bucket（保留 14 天），周日另存宿主机 `/opt/cops/backup/pg`（28 天）；取代了手搓的 `pg-test` 实例 |
 | `llmbm` | `llmbm` | `ghcr.io/abrance/llmbm:v0.2.0` | LLM 能力基准测试台（题库跑测 + 能力分）；cloud3（k8s），入口 `https://llmbm.xiaoyxq.top`（A 记录指向 cloud3 公网 IP，证书由 Traefik 自动签；旧 `llmbm.186.244.201.55.sslip.io` 已弃用）；**有状态**，结果库在 `pg` 单元的 `llmbm` 库（SQLite 卷 `cops/llmbm-data` 仅作回滚后端）；**单镜像**（api 进程内托管前端产物，容器端口 8787）；模型 Key 只在浏览器 localStorage，服务端不持有，故无运行期密钥；源码仓库 [abrance/llmbm](https://github.com/abrance/llmbm) |
 | `openbao` | `openbao` | `quay.io/openbao/openbao` | 密钥/密码管理（Vault 的 OpenBao 发行版）；cloud3（k8s），入口 `https://bao.xiaoyxq.top`（UI 在 `/ui/`）；**有状态**，数据在 PVC `data-openbao-openbao-0`（10Gi）；**第一个 helm chart 单元**——期望状态 = `values.yaml` 渲染官方 chart + 本目录 `k8s.yaml`，见下文「helm chart 单元」 |
+| `image2-web` | `image2-web` | `ghcr.io/abrance/image2-web:v0.1.0` | 图片生成 Web 站（单容器 Node：托管前端静态产物 + 反代 `/v1/*` 到 f-api，服务端注入上游 key）与 `/api/proxy-image`；cloud3（k8s），入口 `https://imagekit.xiaoyxq.top`；`/login` 口令页 + HMAC 签名 cookie 准入，`/api/health` 免登录给探活用；**无状态**（无 PVC、无数据库，生成记录在浏览器 IndexedDB）；两次运行期密钥 `FAPI_IMAGE_APIKEY`、`PASSKEY` 都必需，缺任一个部署失败且进程拒绝启动；源码仓库 [abrance/image2-web](https://github.com/abrance/image2-web) |
 
-单元部署到哪台主机由 `app.conf` 的 `DEPLOY_TARGET` 声明（不写 = `default`），可选值见 [`hosts.yaml`](hosts.yaml)。当前 `lems-cloud3`/`gdpm`/`model-ocr`/`model-logcluster`/`model-forecast`/`model-jev`/`model-price-gbm`/`model-price-lear`/`llmbm`/`openbao`/`pg`/`minio`/`mysql8` 在 `cloud3`，其余在 `default`。
+单元部署到哪台主机由 `app.conf` 的 `DEPLOY_TARGET` 声明（不写 = `default`），可选值见 [`hosts.yaml`](hosts.yaml)。当前 `lems-cloud3`/`gdpm`/`model-ocr`/`model-logcluster`/`model-forecast`/`model-jev`/`model-price-gbm`/`model-price-lear`/`llmbm`/`image2-web`/`openbao`/`pg`/`minio`/`mysql8` 在 `cloud3`，其余在 `default`。
 
 ## 已纳管环境组件
 
@@ -106,6 +107,8 @@
 | `DEPLOY_PORT` | 否 | SSH 端口，默认 `22` |
 | `DEPLOY_KNOWN_HOSTS` | 否 | 服务器 SSH 主机公钥，建议固定（不配置时用 `ssh-keyscan` 临时获取） |
 | `PTDOC_DATA_KEY` | 是 | `ptdoc` 运行期密钥，用于加解密七牛 SecretKey；部署时下发到 `/opt/cops/secrets/ptdoc.env` |
+| `FAPI_IMAGE_APIKEY` | 是 | `image2-web` 的上游 f-api key（`image2-web` 单元 `SECRET_ENV` 下的变量名与 secret 名同名）；服务端注入，不下发浏览器 |
+| `IMAGE2WEB_PASSKEY` | 是 | `image2-web` 的站点登录口令（`SECRET_ENV` 里变量名是 `PASSKEY`，这里做一次名称映射）；同时是登录 cookie 的 HMAC 密钥 |
 | `QINIU_ACCESS_KEY` | 是 | LEMS 七牛云 Access Key；部署时下发到对应单元的 `/opt/cops/secrets/<名字>.env` |
 | `QINIU_SECRET_KEY` | 是 | LEMS 七牛云 Secret Key；部署时下发到对应单元的 `/opt/cops/secrets/<名字>.env` |
 

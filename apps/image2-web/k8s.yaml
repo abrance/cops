@@ -1,0 +1,149 @@
+# image2-web 期望状态（k8s / k3s，cops 单元）
+#
+# 用法：把本目录整个复制到 cops 仓库的 apps/image2-web/，按 deploy/README.md 做三件事
+# （GitHub Secrets、deploy.yml 的密钥映射、DNS），再走 cops 的 PR → 合 main → CI 部署。
+#
+# 渲染：CI 用 scripts/render-k8s.py 把下面的占位符按同级 .env 与 app.conf 替换。
+# 注意：渲染器不解析 YAML 结构，**注释里也不能出现字面量占位符**。
+#
+# 形态：单容器（Node 同时托管 dist 静态与 /v1、/api），无 PVC、无状态，
+# 浏览器端 IndexedDB 存生成记录，服务端不落盘。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: image2-web
+  namespace: ${K8S_NAMESPACE}
+  labels:
+    app: image2-web
+spec:
+  replicas: 1
+  # 单副本 + 请求很小（50m/64Mi），默认滚动更新不会把节点 requests 顶爆，
+  # 但新 Pod 要能先调度上去：旧 Pod 只占 50m，够用。
+  selector:
+    matchLabels:
+      app: image2-web
+  template:
+    metadata:
+      labels:
+        app: image2-web
+    spec:
+      containers:
+        - name: image2-web
+          image: ${IMAGE2WEB_IMAGE}:${IMAGE2WEB_IMAGE_TAG}
+          ports:
+            - name: http
+              containerPort: ${IMAGE2WEB_PORT}
+          # 运行期密钥：FAPI_IMAGE_APIKEY（上游真 key）与 PASSKEY（登录口令）。
+          # 值来自 GitHub Secrets → CI 写到主机 /opt/cops/secrets/image2-web.env →
+          # deploy-k8s.sh 按 app.conf 的 SECRET_ENV 生成 Secret。
+          # 两者都在 REQUIRED_ENV 里：缺任何一个部署应当失败，
+          # 而不是上线一个没有 key 或没有口令的空壳服务（进程本身也会拒绝启动）。
+          envFrom:
+            - secretRef:
+                name: ${IMAGE2WEB_SECRET_NAME}
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: HOST
+              value: 0.0.0.0
+            - name: PORT
+              value: "${IMAGE2WEB_PORT}"
+            # 上游地址不是密钥，放 .env 里随仓库走
+            - name: FAPI_BASEURL
+              value: "${IMAGE2WEB_FAPI_BASEURL}"
+            # /api 的 CORS 只给本站（同源部署下其实用不到，留着是为了别人直接跨域调用时不被放行）
+            - name: ALLOW_ORIGIN
+              value: "https://${PUBLIC_HOST}"
+            # 生图单张 70~250s，超时给足
+            - name: UPSTREAM_TIMEOUT_MS
+              value: "600000"
+          # 探 /api/health：登录中间件对它放行，不需要口令
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: ${IMAGE2WEB_PORT}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: ${IMAGE2WEB_PORT}
+            initialDelaySeconds: 15
+            periodSeconds: 30
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            # request 显式写小：节点 requests 已占七成，按 limits 申请会 Pending。
+            # 这个服务只转发请求与发静态文件，常驻内存几十 MB。
+            requests:
+              cpu: "${IMAGE2WEB_CPU_REQUEST}"
+              memory: ${IMAGE2WEB_MEM_REQUEST}
+            limits:
+              cpu: "${IMAGE2WEB_CPU_LIMIT}"
+              memory: ${IMAGE2WEB_MEM_LIMIT}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: image2-web
+  namespace: ${K8S_NAMESPACE}
+  labels:
+    app: image2-web
+spec:
+  type: ClusterIP
+  selector:
+    app: image2-web
+  ports:
+    - name: http
+      port: ${IMAGE2WEB_PORT}
+      targetPort: ${IMAGE2WEB_PORT}
+---
+# 80 → 443 跳转。cops 命名空间里别的单元已声明同名 Middleware，再写一份是幂等的，
+# 这样本单元单独部署时也不依赖别人的对象先存在。
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: redirect-https
+  namespace: ${K8S_NAMESPACE}
+spec:
+  redirectScheme:
+    scheme: https
+    permanent: true
+---
+# 公网入口必须拆两条 IngressRoute：Traefik v3 把 web、websecure 与 tls.certResolver
+# 写在同一条上时只会生成 websecure 路由器，80 端口 404 且 ACME 的 HTTP-01 挑战同样 404。
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: image2-web
+  namespace: ${K8S_NAMESPACE}
+spec:
+  entryPoints:
+    - web
+  routes:
+    - match: Host(`${PUBLIC_HOST}`)
+      kind: Rule
+      middlewares:
+        - name: redirect-https
+      services:
+        - name: image2-web
+          port: ${IMAGE2WEB_PORT}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: image2-web-tls
+  namespace: ${K8S_NAMESPACE}
+spec:
+  entryPoints:
+    - websecure
+  routes:
+    - match: Host(`${PUBLIC_HOST}`)
+      kind: Rule
+      services:
+        - name: image2-web
+          port: ${IMAGE2WEB_PORT}
+  tls:
+    certResolver: letsencrypt

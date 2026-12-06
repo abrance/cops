@@ -365,6 +365,12 @@ jobs:
           # A6 上游路由池的凭据加密密钥（32 字节 hex）。必须与 k3s 侧一致，
           # 迁移过来的 a6_token.access_token 密文才能解开；换 key 需重新填写系统访问令牌。
           A6POOL_ENC_KEY: ${{ secrets.SUB2API_A6POOL_ENC_KEY }}
+          # image2-web（k8s）：上游 f-api 真 key（服务端注入，不下发到浏览器）与站点登录口令。
+          # PASSKEY 同时是登录 cookie 的 HMAC 密钥：改它等于让所有已登录会话失效。
+          # 两个都在 app.conf 的 SECRET_ENV 与 REQUIRED_ENV 里：缺任一个部署就失败，
+          # 容器进程自身也会 fail closed 拒绝启动，不会静默上线没有 key 或没有口令的壳。
+          FAPI_IMAGE_APIKEY: ${{ secrets.FAPI_IMAGE_APIKEY }}
+          PASSKEY: ${{ secrets.IMAGE2WEB_PASSKEY }}
         run: |
           set -euo pipefail
           unit="${{ matrix.item.scope }}/${{ matrix.item.name }}"
