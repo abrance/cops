@@ -17,7 +17,16 @@ cops 的密钥不是「存在一处」，而是三层各存一份，职责不同
 
 关键推论：**轮换只能从 L1 改**。直接改 L2/L3 都会在下一次部署被 L1 重渲染覆盖。
 
-补充：本机 `/home/xiaoy/.github.env` 是 L1 的镜像副本（用户长期约定：GitHub Actions 里有的 secret，本机也留一份），便于本机排障与复用，不属于上面三层。
+补充（2026-12-09 变更）：**本机镜像文件 `/home/xiaoy/.github.env` 已删除**（连同两份 `.bak`，用 `shred`）。
+它最后修改于 2026-12-06，12-09 那轮轮换的值全都不在里面，且含 6 个 GitHub 侧已删除的键
+（`AGENT_PROVIDER_API_KEY`、`COMMON_SIMPLE_PASSWORD`、`DEPLOY_PASSWORD`、`GSE_AGENT_TOKEN`、
+`PI_WEB_PASSWORD`、`VECTORMAN_AGENT_TOKEN`），留着只会误导。
+
+**现在的可读副本**（GitHub Actions secret 本身只写不可读，取不回值）：
+
+1. L2 主机文件 `/opt/cops/secrets/<unit>.env`（`600`）—— 每个服务当前生效的值，CI 每次部署覆盖；
+2. 快照命令 `~/bin/cops-secrets-dump`（gs）→ `~/backup/cops-secrets/latest.env`（`600`），
+   一条命令把两台机器上所有单元的密钥收拢成一份可读文件；轮换后跑一次即可。
 
 ## 2. 逐变量台账
 
@@ -117,7 +126,7 @@ cops 的密钥不是「存在一处」，而是三层各存一份，职责不同
 
 1. 生成新值（`openssl rand -hex 16` 或 `head -c 32 /dev/urandom | base64`）。
 2. 写入 L1：`gh secret set <NAME> -R abrance/cops --env production`（或按仓库当前约定不带 `--env`）。
-3. 同步本机镜像：更新 `/home/xiaoy/.github.env` 同名项（权限保持 600；多行值必须整段加引号，见第 6 节）。
+3. 刷新可读快照：部署完成后在 gs 上跑 `~/bin/cops-secrets-dump`（或直接看主机 `/opt/cops/secrets/<unit>.env`）。
 4. 触发部署：改对应单元的 `apps/<unit>/.env` 触发路径（如升 tag）或 `workflow_dispatch` 指定 `app`，让 Deploy 重渲染。
 5. 等待 `secret-checksum` 变化 → Deployment 自动滚动（**不要手工 `kubectl edit secret`，下次部署会被覆盖**）。
 6. 按第 2 节「轮换后验证」逐条实测。
@@ -134,14 +143,20 @@ cops 的密钥不是「存在一处」，而是三层各存一份，职责不同
   不带 token → `{"code":401,…}`；`/api/health` 200。
 - 下次轮换走第 4 节流程，验收四条：旧 token 401；新 token 读接口 `code:0`；写接口返回参数校验错误
   而非 401；`/api/health` 全绿。
-- 注意：本机 `~/.github.env` 里该值**带双引号**，脚本取用要先 `tr -d '"'`，否则 Bearer 鉴权必然 401。
+- 取值：从主机 `/opt/cops/secrets/lems-cloud3.env` 或 `~/backup/cops-secrets/latest.env` 读，均为裸值（不带引号）。
 
-## 6. 本机镜像文件 `/home/xiaoy/.github.env` 的约定
+## 6. 可读副本的约定（2026-12-09 起）
 
-- 权限 `600`，属主 `xiaoy:xiaoy`。
-- 覆盖范围：cops 侧全部 24 个 Actions secret（本机另有 `DEPLOY_PASSWORD` / `VECTORMAN_AGENT_TOKEN` 两个历史遗留项，GitHub 侧已不被引用）。
-- **多行值必须整段用双引号包裹**：私钥、`known_hosts` 这类多行值若不加引号直接粘贴，`source` 时会被当成多条命令执行，值读出来是空或截断（本次修复前 `CLOUD3_DEPLOY_SSH_KEY` 长度为 0，两份私钥的 base64 正文被当作键名解析）。
-- 校验方式：`set -a; . ~/.github.env; printf %s "${#KEY}"` 比对长度；私钥再用 `ssh-keygen -lf` 比对指纹。
+原来这里写的是「本机镜像文件 `~/.github.env` 的约定」。该文件已删除，改为：
+
+- **主机的 L2 文件是运行期真相**：`/opt/cops/secrets/<unit>.env`，`600`，属主 `xiaoy`，CI 每次部署覆盖。
+- **快照**：gs 上 `~/bin/cops-secrets-dump` → `~/backup/cops-secrets/host-secrets-<时间戳>.env` + `latest.env` 软链，
+  权限 `600`，目录 `700`。内容是裸 `KEY=VALUE`，可以直接 `grep KEY latest.env`。
+- **快照不含**：部署私钥（文件在 gs `~/.ssh/`）、`*_KNOWN_HOSTS`（可用 `ssh-keyscan` 重建）、
+  非机密常量（`QINIU_BUCKET` / `QINIU_DOMAIN` 等，也在单元 `.env` 里）。
+- 这份快照是**明文**，只留在 gs，不进任何仓库；换机器或怀疑外泄时，按第 4 节流程整体轮换。
+- 老文件为什么坑：多行值（私钥、`known_hosts`）若不整段加引号，`source` 时会被当成多条命令，值读成空或截断
+  （历史上 `CLOUD3_DEPLOY_SSH_KEY` 就读成 0 长度）。新方案不再 `source` 这个文件，避免同类问题。
 
 ## 7. 明文外泄排查结论（2026-11-13）
 
