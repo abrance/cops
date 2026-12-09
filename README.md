@@ -31,7 +31,7 @@
 | 应用 | 容器 | 镜像 | 说明 |
 | --- | --- | --- | --- |
 | `lems-cloud3` | `lems`、`emsdevice` | `ghcr.io/abrance/ems:v1.0.56`、`ghcr.io/abrance/emsdevice:v1.0.56` | cloud3（k8s），入口 `https://ems.xiaoyxq.top`；**有状态**，SQLite 与 Prometheus TSDB 在 PVC `cops/lems-data`（10Gi）；emsdevice 是 ess_demo Modbus 从站，lems 以 Service 名 `emsdevice:1502` 访问它 |
-| `gdpm` | —（CronJob，无常驻容器） | `ghcr.io/abrance/ems-gdpm:v1.0.78` | cloud3（k8s）上的**官方披露接口日采集**：CronJob 每天 08:20（Asia/Shanghai）整表重拉 pm.gd.csg.cn 日频数据并写入 lems 的 sqlite（PVC `cops/lems-data`）；抓取失败只写 `gd_pm_fetch_run` 一行 `status=failed` 不写半份指标；出口经 cloud2 的 `gdpm-proxy`（境外 IP 打源站响应体恒 0 字节）；源码见 ems 仓库 `tools/gdpm` |
+| `gdpm` | —（CronJob，无常驻容器） | `ghcr.io/abrance/ems-gdpm:v1.0.78` | cloud3（k8s）上的**官方披露接口日采集**：CronJob 每天 08:20（Asia/Shanghai）整表重拉 pm.gd.csg.cn 日频数据并写入 lems 的 sqlite（PVC `cops/lems-data`）；抓取失败只写 `gd_pm_fetch_run` 一行 `status=failed` 不写半份指标；直连采集（2026-12-09 起 `gdpm-proxy` 已下线）；源码见 ems 仓库 `tools/gdpm` |
 | `model-ocr` | `model-ocr` | `ghcr.chenby.cn/abrance/modelman-ocr` | PP-OCR 文字识别服务（MNN/CPU）；已迁 cloud3（k8s），lems 经公网入口 `https://ocr.xiaoyxq.top` 调用；源码仓库 [abrance/modelman](https://github.com/abrance/modelman) |
 | `model-logcluster` | `model-logcluster` | `ghcr.chenby.cn/abrance/modelman-logcluster` | Drain3 日志模板聚类服务（Python/FastAPI）；只监听 `127.0.0.1:9103`；**有状态**，模板树持久化在命名卷 `model-logcluster_state`；源码仓库 [abrance/modelman](https://github.com/abrance/modelman) |
 | `ptdoc` | `ptdoc` | `ghcr.chenby.cn/abrance/ptdoc` | Markdown 文档站；数据保留在 `/opt/ptdoc` |
