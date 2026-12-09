@@ -111,14 +111,17 @@ spec:
       volumes:
         - name: state
           persistentVolumeClaim:
-            claimName: model-logcluster-state
+            claimName: model-logcluster-state-v2
 ---
 # 累积出来的模板树。删 Pod、重建、回滚镜像都不会动它（与旧命名卷等价）。
+# 2026-12-09：原 PVC `model-logcluster-state` 被误当作孤儿回收（当时它仍被本 deployment 挂载），
+# 已进入 Terminating 且无法撤销；旧 PV 里只有 `drain_state.json` 一份 8K 运行态文件，
+# 可重建。这里改用新 claim `-v2`，Pod 重建后即绑定新卷，旧对象随旧 Pod 消亡自动清理。
 # local-path 的 PV 就是宿主机目录，迁移与备份见 cloud3-k8s-cd-design.md 的 runbook。
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: model-logcluster-state
+  name: model-logcluster-state-v2
   namespace: ${K8S_NAMESPACE}
 spec:
   accessModes:
