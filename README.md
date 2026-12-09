@@ -36,21 +36,17 @@
 | `model-logcluster` | `model-logcluster` | `ghcr.chenby.cn/abrance/modelman-logcluster` | Drain3 日志模板聚类服务（Python/FastAPI）；只监听 `127.0.0.1:9103`；**有状态**，模板树持久化在命名卷 `model-logcluster_state`；源码仓库 [abrance/modelman](https://github.com/abrance/modelman) |
 | `ptdoc` | `ptdoc` | `ghcr.chenby.cn/abrance/ptdoc` | Markdown 文档站；数据保留在 `/opt/ptdoc` |
 | `sub2api` | `sub2api`、`sub2api-postgres`、`sub2api-redis` | `docker.io/weishaw/sub2api:latest`、`postgres:18-alpine`、`redis:8-alpine` | 自用 LLM 中转站（取代 new-api / litellm），default 主机（cloud2）；`RUN_MODE=standard`，只监听 `127.0.0.1:8080`，公网域名 `ai.xiaoyxq.top` 由宿主机 nginx 反代（vhost `/etc/nginx/sites-available/ai.xiaoyxq.top.conf`，不在本仓库）；上游账号/分组/密钥在后台里配，存 Postgres；**有状态**，PGDATA 在 `/opt/sub2api/pgdata`，其余在 `/opt/sub2api/{data,redisdata}` |
-| `vectorman` | `gse-server`、`dataserver`、`console`、`gse-agent`（DaemonSet） | `ghcr.io/abrance/vectorman-server`、`docker.io/library/vectorman-gse-agent`（节点本地导入） | GSE 采集链路：三个服务端组件 + 每节点一个采集 Agent；cloud3（k8s），入口 `https://vectorman.xiaoyxq.top`（Agent RPC 走 `:30710` NodePort）；**有状态**，sqlite/tsink/redb 在 `hostPath /opt/vectorman-k8s/*`；源码仓库 [abrance/vectorman](https://github.com/abrance/vectorman) |
 | `pg` | `pg` | `docker.io/library/postgres:17` | cloud3（k8s）上的 Postgres 17 单副本，集群外入口是 Traefik 的 `pg` 入口（TCP `:5432`，2026-11-18 恢复；另有 ClusterIP `pg.pg.svc:5432`，闸门只有口令 + scram）；**有状态**，PGDATA 在 PVC `data-pg-0`（10Gi，local-path）；pg_hba 收紧到集群 Pod 网段 + scram；备份 CronJob `pg-backup` 每天 03:00 `pg_dump -Fc` → MinIO `pg-backup` bucket（保留 14 天），周日另存宿主机 `/opt/cops/backup/pg`（28 天）；取代了手搓的 `pg-test` 实例 |
 | `llmbm` | `llmbm` | `ghcr.io/abrance/llmbm:v0.2.0` | LLM 能力基准测试台（题库跑测 + 能力分）；cloud3（k8s），入口 `https://llmbm.xiaoyxq.top`（A 记录指向 cloud3 公网 IP，证书由 Traefik 自动签；旧 `llmbm.186.244.201.55.sslip.io` 已弃用）；**有状态**，结果库在 `pg` 单元的 `llmbm` 库（SQLite 卷 `cops/llmbm-data` 仅作回滚后端）；**单镜像**（api 进程内托管前端产物，容器端口 8787）；模型 Key 只在浏览器 localStorage，服务端不持有，故无运行期密钥；源码仓库 [abrance/llmbm](https://github.com/abrance/llmbm) |
-| `openbao` | `openbao` | `quay.io/openbao/openbao` | 密钥/密码管理（Vault 的 OpenBao 发行版）；cloud3（k8s），入口 `https://bao.xiaoyxq.top`（UI 在 `/ui/`）；**有状态**，数据在 PVC `data-openbao-openbao-0`（10Gi）；**第一个 helm chart 单元**——期望状态 = `values.yaml` 渲染官方 chart + 本目录 `k8s.yaml`，见下文「helm chart 单元」 |
 | `image2-web` | `image2-web` | `ghcr.io/abrance/image2-web:v0.1.0` | 图片生成 Web 站（单容器 Node：托管前端静态产物 + 反代 `/v1/*` 到 f-api，服务端注入上游 key）与 `/api/proxy-image`；cloud3（k8s），入口 `https://imagekit.xiaoyxq.top`；`/login` 口令页 + HMAC 签名 cookie 准入，`/api/health` 免登录给探活用；**无状态**（无 PVC、无数据库，生成记录在浏览器 IndexedDB）；两次运行期密钥 `FAPI_IMAGE_APIKEY`、`PASSKEY` 都必需，缺任一个部署失败且进程拒绝启动；源码仓库 [abrance/image2-web](https://github.com/abrance/image2-web) |
 
-单元部署到哪台主机由 `app.conf` 的 `DEPLOY_TARGET` 声明（不写 = `default`），可选值见 [`hosts.yaml`](hosts.yaml)。当前 `lems-cloud3`/`gdpm`/`model-ocr`/`model-logcluster`/`model-forecast`/`model-jev`/`model-price-gbm`/`model-price-lear`/`llmbm`/`image2-web`/`openbao`/`pg`/`minio`/`mysql8` 在 `cloud3`，其余在 `default`。
+单元部署到哪台主机由 `app.conf` 的 `DEPLOY_TARGET` 声明（不写 = `default`），可选值见 [`hosts.yaml`](hosts.yaml)。当前 `lems-cloud3`/`gdpm`/`model-ocr`/`model-logcluster`/`model-forecast`/`model-jev`/`model-price-gbm`/`model-price-lear`/`llmbm`/`image2-web`/`pg` 在 `cloud3`，其余在 `default`。
 
 ## 已纳管环境组件
 
 | 组件 | 容器 | 镜像 | 说明 |
 | --- | --- | --- | --- |
 | `ptdoc-qdrant` | `ptdoc-qdrant`、`ptdoc-qdrant-gateway` | `docker.io/qdrant/qdrant`、`ghcr.chenby.cn/abrance/ptdoc-qdrant-gateway` | ptdoc 的知识库：Qdrant 向量库 + 本地向量化网关；数据保留在 `/opt/ptdoc-qdrant`；`apps/ptdoc` 依赖它 |
-| `minio` | `minio` | `docker.io/bitnamilegacy/minio:2025.7.23-debian-12-r5` | 对象存储（S3 兼容）；cloud3（k8s），入口 `https://minio.186.244.201.55.sslip.io`（API）与 `https://minio-console.186.244.201.55.sslip.io`（控制台）；**有状态**，数据在宿主机 `/opt/minio/data`（hostPath） |
-| `mysql8` | `mysql` | `docker.io/library/mysql:8.4` | **通用** MySQL 8（不属于单个应用）：只跑 root 账号，库与账号由使用方按需创建；cloud3（k8s）；**有状态**，数据在宿主机 `/opt/mysql8/data`（hostPath） |
 
 环境组件的规则与 apps 一致，额外几条：
 
@@ -58,7 +54,7 @@
 - 环境组件**不要反向依赖任何 apps 单元**：网络、卷都用自己项目的默认对象，不引用 `external` 的 apps 网络。
 - 宿主机的公网入口（TLS、域名反代，如 `qdrantgw.xiaoyxq.top` → `127.0.0.1:6335`）由 dockpanel/traefik 管理，不在本仓库范围；仓库只保证服务的回环监听端口。
 - 同一次全量部署**不保证 environment 先于 apps 执行**。依赖关系靠各自的健康检查与重试兜住；主机重建后建议先手动触发环境组件，再触发应用。
-- k8s 模式的环境组件与 apps 单元写法完全一致（`DEPLOY_MODE=k8s` + `k8s.yaml`），`environment/minio` 是这类参考实现。
+- k8s 模式的环境组件与 apps 单元写法完全一致（`DEPLOY_MODE=k8s` + `k8s.yaml`），现存例子是 `environment/ptdoc-qdrant`。
 
 ## 目录结构
 
@@ -286,7 +282,10 @@ HEALTH_TIMEOUT=180
 
 `K8S_ROLLOUT` 多个对象是**串行**等待，总超时共享 `HEALTH_TIMEOUT`；多个 Deployment 的单元要相应调大超时。
 
-### helm chart 单元（第一条：`apps/openbao/`）
+### helm chart 单元
+
+> 第一条实例 `apps/openbao/` 已于 2026-12-09 下线（owner 确认未使用，状态一直是 sealed）。
+> 机制本身保留：`scripts/helm-render.sh` + 单元里的 `values.yaml` / `chart` 目录，下面仍按当时的实现记录。
 
 不想手写上千行 StatefulSet 时，期望状态可以只放 chart 的 values，由 CI 渲染官方 chart：
 
@@ -308,7 +307,7 @@ apps/<name>/
 - `kubectl rollout status` 不支持 `updateStrategyType: OnDelete` 的 StatefulSet（openbao chart 默认就是 OnDelete），所以这种单元**不要写 `K8S_ROLLOUT`**，靠 `K8S_HEALTH` / `PUBLIC_URL` 探真实 API 兜底。
 - chart 的 readiness 探针若依赖业务状态（如 `bao status` 在 sealed 时退出 2），会导致部署和每日全量重建永远红——可以在 values 里关掉 readiness，改为探恒 200 的接口（openbao 用 `/v1/sys/seal-status`）。
 
-参考实现：`apps/openbao/`。
+参考实现：无（`apps/openbao/` 已于 2026-12-09 下线）。
 
 ## 本地校验
 
@@ -334,7 +333,7 @@ scripts/render-k8s.py apps/model-ocr > /dev/null
 scripts/render-k8s.py apps/vectorman > /dev/null
 
 # helm chart 单元额外校验（chart 可解析、values 合法、test 资源被过滤）
-scripts/helm-render.sh apps/openbao > /dev/null
+scripts/helm-render.sh <chart 单元目录> > /dev/null
 
 # 主机侧部署脚本语法
 bash -n scripts/deploy.sh scripts/deploy-k8s.sh

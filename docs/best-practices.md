@@ -202,7 +202,7 @@ logging:
 - 基线统一放目标主机的 `/opt/cops/backup/<服务>-<日期>/`，在对应 `docs/` 里记下路径与 md5。
 - 有状态单元优先用 hostPath（单节点 k3s）：删 Pod、重建、回滚镜像都不动数据，也少一次 PVC 搬运。
   但 hostPath **不在 k8s 的 fsGroup 管辖下**，容器非 root 运行时必须用 root initContainer 修属主，
-  否则 Pod 起不来（`environment/minio`、`environment/mysql8` 都是这个写法）。
+  否则 Pod 起不来（`environment/ptdoc-qdrant` 是这个写法）。
 
 **原因**：旧 PVC 一删，hostPath 就是唯一副本；磁盘一坏、schema 一升错，只能靠 dump 重建。
 而**没演练过的 dump 等于没有 dump**——真的需要它的时候才发现不全，就来不及了。

@@ -342,3 +342,13 @@ diff /tmp/pods-before.txt /tmp/pods-after.txt && echo "无 pod 重建"
 ```
 
 **边界**：这条实测只覆盖 `systemctl restart k3s`（kubelet 参数变更走这条路径）。**重启整机、`systemctl restart containerd`、节点 NotReady 超过 `pod-eviction-timeout` 都不在此列**——那些会真的重建 Pod。
+
+## 2026-12-09 下线：minio / mysql8 / openbao / pg-test / demo
+
+owner 确认这三个中间件与两个测试命名空间都没在用，全部下线（单元从 `apps/openbao`、`environment/{minio,mysql8}` 删除）：
+
+- **minio** —— 无消费者；bucket 只有空的 `pg-backup` 与 `test-bucket`（数据 `/opt/minio/data` 800K，已备份）
+- **mysql8** —— 无消费者；库内只有 `information_schema`/`mysql`/`performance_schema`/`sys`，**零应用库**（数据 `/opt/mysql8/data` 210M 全是 innodb 系统文件）
+- **openbao** —— 无消费者且一直处于 `sealed`，等于没启用过
+- **pg-test** —— 空库（PVC `pg-test/data-pg-0` 8K）
+- 顺带记录：`mysql8` 的 pod env 里口令是 11 字符、k8s Secret 是 24 字符 —— 说明 12-09 轮换后 **StatefulSet 没滚动**（`改 Secret 不会触发重启`），这条已写进 `docs/troubleshooting.md`。
