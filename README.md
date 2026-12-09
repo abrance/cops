@@ -134,9 +134,9 @@ sudo mkdir -p /opt/cops/secrets && sudo chown -R <部署用户>:<部署用户> /
 
 应用运行期密钥统一放 GitHub Secrets，由 CI 在部署前写入云主机的 `/opt/cops/secrets/<app>.env`（权限 600，不入库）。密钥通过 stdin 传输，不经过命令行，也不会落盘到 runner。
 
-> **`vars` 与 `secrets` 的分工**：需要保密的取值放 secret（如 `COMMON_SIMPLE_PASSWORD`）；
-> 不保密但会变、且被多个单元共用的取值放 repo variable（如 `COMMON_ADMIN_USERNAME`，
-> 即 MinIO root 用户名）。两接都在 `deploy.yml` 的「下发运行期密钥」env 段静态映射，
+> **`vars` 与 `secrets` 的分工**：需要保密的取值放 secret（如 `POSTGRES_PASSWORD`）；
+> 不保密但会变、且被多个单元共用的取值放 repo variable（如 `LEMS_OCR_BASE_URL`）。
+> 两者都在 `deploy.yml` 的「下发运行期密钥」env 段静态映射，
 > GitHub Actions 不允许按变量名动态读 secret 或 variable。
 >
 > 同一份值被多个单元复用时（如 MinIO root 口令 = mysql8 的 root 口令），只建一个
