@@ -30,9 +30,6 @@ case "${dir}" in
       PRICE_LEAR_BASE_URL=LEMS_PRICE_LEAR_BASE_URL
     "
     ;;
-  apps/gdpm)
-    pairs="GDPM_BASE_URL=GDPM_BASE_URL"
-    ;;
   *)
     exit 0
     ;;

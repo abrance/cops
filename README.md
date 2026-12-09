@@ -30,17 +30,16 @@
 
 | 应用 | 容器 | 镜像 | 说明 |
 | --- | --- | --- | --- |
-| `lems-cloud3` | `lems`、`emsdevice` | `ghcr.io/abrance/ems:v1.0.56`、`ghcr.io/abrance/emsdevice:v1.0.56` | cloud3（k8s），入口 `https://ems.xiaoyxq.top`；**有状态**，SQLite 与 Prometheus TSDB 在 PVC `cops/lems-data`（10Gi）；emsdevice 是 ess_demo Modbus 从站，lems 以 Service 名 `emsdevice:1502` 访问它 |
-| `gdpm` | —（CronJob，无常驻容器） | `ghcr.io/abrance/ems-gdpm:v1.0.78` | cloud3（k8s）上的**官方披露接口日采集**：CronJob 每天 08:20（Asia/Shanghai）整表重拉 pm.gd.csg.cn 日频数据并写入 lems 的 sqlite（PVC `cops/lems-data`）；抓取失败只写 `gd_pm_fetch_run` 一行 `status=failed` 不写半份指标；直连采集（2026-12-09 起 `gdpm-proxy` 已下线）；源码见 ems 仓库 `tools/gdpm` |
+| `lems-cloud3` | `lems`、`emsdevice` | `ghcr.io/abrance/ems:v1.0.94`、`ghcr.io/abrance/emsdevice:v1.0.64` | cloud3（k8s），入口 `https://ems.xiaoyxq.top`；**有状态**，SQLite 与 Prometheus TSDB 在 PVC `cops/lems-data`（10Gi）；emsdevice 是 ess_demo Modbus 从站，lems 以 Service 名 `emsdevice:1502` 访问它 |
 | `model-ocr` | `model-ocr` | `ghcr.chenby.cn/abrance/modelman-ocr` | PP-OCR 文字识别服务（MNN/CPU）；已迁 cloud3（k8s），lems 经公网入口 `https://ocr.xiaoyxq.top` 调用；源码仓库 [abrance/modelman](https://github.com/abrance/modelman) |
-| `model-logcluster` | `model-logcluster` | `ghcr.chenby.cn/abrance/modelman-logcluster` | Drain3 日志模板聚类服务（Python/FastAPI）；只监听 `127.0.0.1:9103`；**有状态**，模板树持久化在命名卷 `model-logcluster_state`；源码仓库 [abrance/modelman](https://github.com/abrance/modelman) |
+| `model-logcluster` | `model-logcluster` | `ghcr.io/abrance/modelman-logcluster:v0.1.1-4c4f4e1` | Drain3 日志模板聚类服务（Python/FastAPI）；cloud3（k8s），公网入口 `https://logcluster.xiaoyxq.top`（Traefik + letsencrypt），集群内 ClusterIP `model-logcluster:8080`；**有状态**，Drain 模板树持久化在 PVC `cops/model-logcluster-state-v2`（2Gi，local-path）；源码仓库 [abrance/modelman](https://github.com/abrance/modelman) |
 | `ptdoc` | `ptdoc` | `ghcr.chenby.cn/abrance/ptdoc` | Markdown 文档站；数据保留在 `/opt/ptdoc` |
 | `sub2api` | `sub2api`、`sub2api-postgres`、`sub2api-redis` | `docker.io/weishaw/sub2api:latest`、`postgres:18-alpine`、`redis:8-alpine` | 自用 LLM 中转站（取代 new-api / litellm），default 主机（cloud2）；`RUN_MODE=standard`，只监听 `127.0.0.1:8080`，公网域名 `ai.xiaoyxq.top` 由宿主机 nginx 反代（vhost `/etc/nginx/sites-available/ai.xiaoyxq.top.conf`，不在本仓库）；上游账号/分组/密钥在后台里配，存 Postgres；**有状态**，PGDATA 在 `/opt/sub2api/pgdata`，其余在 `/opt/sub2api/{data,redisdata}` |
 | `pg` | `pg` | `docker.io/library/postgres:17` | cloud3（k8s）上的 Postgres 17 单副本，集群外入口是 Traefik 的 `pg` 入口（TCP `:5432`，2026-11-18 恢复；另有 ClusterIP `pg.pg.svc:5432`，闸门只有口令 + scram）；**有状态**，PGDATA 在 PVC `data-pg-0`（10Gi，local-path）；pg_hba 收紧到集群 Pod 网段 + scram；备份 CronJob `pg-backup` 每天 03:00 `pg_dump -Fc` → MinIO `pg-backup` bucket（保留 14 天），周日另存宿主机 `/opt/cops/backup/pg`（28 天）；取代了手搓的 `pg-test` 实例 |
-| `llmbm` | `llmbm` | `ghcr.io/abrance/llmbm:v0.2.0` | LLM 能力基准测试台（题库跑测 + 能力分）；cloud3（k8s），入口 `https://llmbm.xiaoyxq.top`（A 记录指向 cloud3 公网 IP，证书由 Traefik 自动签；旧 `llmbm.186.244.201.55.sslip.io` 已弃用）；**有状态**，结果库在 `pg` 单元的 `llmbm` 库（SQLite 卷 `cops/llmbm-data` 仅作回滚后端）；**单镜像**（api 进程内托管前端产物，容器端口 8787）；模型 Key 只在浏览器 localStorage，服务端不持有，故无运行期密钥；源码仓库 [abrance/llmbm](https://github.com/abrance/llmbm) |
-| `image2-web` | `image2-web` | `ghcr.io/abrance/image2-web:v0.1.0` | 图片生成 Web 站（单容器 Node：托管前端静态产物 + 反代 `/v1/*` 到 f-api，服务端注入上游 key）与 `/api/proxy-image`；cloud3（k8s），入口 `https://imagekit.xiaoyxq.top`；`/login` 口令页 + HMAC 签名 cookie 准入，`/api/health` 免登录给探活用；**无状态**（无 PVC、无数据库，生成记录在浏览器 IndexedDB）；两次运行期密钥 `FAPI_IMAGE_APIKEY`、`PASSKEY` 都必需，缺任一个部署失败且进程拒绝启动；源码仓库 [abrance/image2-web](https://github.com/abrance/image2-web) |
+| `llmbm` | `llmbm` | `ghcr.io/abrance/llmbm:v0.4.4` | LLM 能力基准测试台（题库跑测 + 能力分）；cloud3（k8s），入口 `https://llmbm.xiaoyxq.top`（A 记录指向 cloud3 公网 IP，证书由 Traefik 自动签；旧 `llmbm.186.244.201.55.sslip.io` 已弃用）；**有状态**，结果库在 `pg` 单元的 `llmbm` 库（SQLite 卷 `cops/llmbm-data` 仅作回滚后端）；**单镜像**（api 进程内托管前端产物，容器端口 8787）；模型 Key 只在浏览器 localStorage，服务端不持有，故无运行期密钥；源码仓库 [abrance/llmbm](https://github.com/abrance/llmbm) |
+| `image2-web` | `image2-web` | `ghcr.io/abrance/image2-web:v0.4.0` | 图片生成 Web 站（单容器 Node：托管前端静态产物 + 反代 `/v1/*` 到 f-api，服务端注入上游 key）与 `/api/proxy-image`；cloud3（k8s），入口 `https://imagekit.xiaoyxq.top`；`/login` 口令页 + HMAC 签名 cookie 准入，`/api/health` 免登录给探活用；**无状态**（无 PVC、无数据库，生成记录在浏览器 IndexedDB）；两次运行期密钥 `FAPI_IMAGE_APIKEY`、`PASSKEY` 都必需，缺任一个部署失败且进程拒绝启动；源码仓库 [abrance/image2-web](https://github.com/abrance/image2-web) |
 
-单元部署到哪台主机由 `app.conf` 的 `DEPLOY_TARGET` 声明（不写 = `default`），可选值见 [`hosts.yaml`](hosts.yaml)。当前 `lems-cloud3`/`gdpm`/`model-ocr`/`model-logcluster`/`model-forecast`/`model-jev`/`model-price-gbm`/`model-price-lear`/`llmbm`/`image2-web`/`pg` 在 `cloud3`，其余在 `default`。
+单元部署到哪台主机由 `app.conf` 的 `DEPLOY_TARGET` 声明（不写 = `default`），可选值见 [`hosts.yaml`](hosts.yaml)。当前 `lems-cloud3`/`model-ocr`/`model-logcluster`/`model-forecast`/`model-jev`/`model-price-gbm`/`model-price-lear`/`llmbm`/`image2-web`/`pg` 在 `cloud3`，其余在 `default`。
 
 ## 已纳管环境组件
 
@@ -65,7 +64,6 @@
 │   │   ├── app.conf
 │   │   ├── .env
 │   │   └── k8s.yaml
-│   ├── gdpm/              # cloud3 上的官方披露接口日采集（CronJob，写 lems 的 sqlite）
 │   │   ├── app.conf
 │   │   ├── .env
 │   │   └── k8s.yaml
