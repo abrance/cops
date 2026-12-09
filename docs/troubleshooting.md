@@ -32,6 +32,57 @@
 
 第一种：手动触发时填的名字写错了，或者同名目录不存在。第二种：同一个名字同时出现在 `apps/` 和 `environment/` 下（密钥文件与容器名都只看名字，所以必须全局唯一），删掉或重命名其中一个。
 
+### 改了 secret 但部署后主机上没变（环境级 secret 遮蔽仓库级）
+
+症状：`gh secret set FOO -R owner/repo` 返回成功，`gh secret list` 也显示新的更新时间，但重新部署后云主机上 `/opt/cops/secrets/<app>.env` 里仍是旧值，容器内环境变量也没变。
+
+原因：部署 job 声明了 `environment: production`。GitHub 的**环境级 secret 优先于仓库级同名 secret**，仓库级那份会被静默忽略，`gh secret list`（不带 `--env`）看不到环境里那份，所以完全无从察觉。
+
+排查：
+
+```bash
+gh secret list -R owner/repo --env production        # 环境级（优先生效）
+gh secret list -R owner/repo                          # 仓库级
+```
+
+两边同名时以环境级为准。本项目 `production` 环境里现有 `LITELLM_*`、`NEW_API_*`、`SUB2API_*` 一批（2026-11-28 创建）。
+
+正确做法：**写和读都要带上 `--env production`**。
+
+```bash
+gh secret set SUB2API_JWT_SECRET -R owner/repo --env production < value.txt
+```
+
+另外注意 units 的 `SECRET_ENV` 里写的是**容器侧变量名**，与 GitHub secret 名不一定相同（`JWT_SECRET` ← `SUB2API_JWT_SECRET`、`REDIS_PASSWORD` ← `NEW_API_REDIS_PASSWORD`、`AUTH_TOKEN` ← `MODEL_TOKEN`、`PASSKEY` ← `IMAGE2WEB_PASSKEY`）。改之前先看 `.github/workflows/deploy.yml` 里「下发运行期密钥」那段的映射。
+
+验证换没换成，别只看 secret 时间戳，要落到主机上比对：
+
+```bash
+# 值不要打印，比哈希
+ssh cloud2 'sudo bash -c "sed -n \"s/^JWT_SECRET=//p\" /opt/cops/secrets/sub2api.env" | sha256sum'
+sha256sum local-value.txt
+```
+
+### 改了数据库口令的 secret，但服务连不上
+
+`/opt/cops/secrets/<app>.env` 里的 DB 口令**只是给容器用的期望值**，不会改动数据库里已存的角色口令。只改 secret 不改库，容器重启后用新口令连旧库 → `password authentication failed`。
+
+正确顺序：先在库里 `ALTER USER <role> PASSWORD '<新>'`（或 Redis `CONFIG SET requirepass`），再更新 secret 并部署；两段之间服务会短暂连不上。
+
+判断"库里的口令和 secret 是否已经漂移"：
+
+```bash
+# pg 单元（cloud3）：超级用户是 POSTGRES_USER（本项目为 xiaoy，不是 postgres）
+PW=$(ssh cloud3 'sudo sed -n "s/^POSTGRES_PASSWORD=//p" /opt/cops/secrets/pg.env')
+ssh cloud3 "sudo k3s kubectl -n pg exec -i pg-0 -- env PGPASSWORD='$PW' psql -U xiaoy -d postgres -tAc 'select 1'"
+```
+
+同一条 secret 被多个单元共用时要一起改：`POSTGRES_PASSWORD` 同时供给 `pg`（k8s）与 `sub2api`（cloud2 compose），`COMMON_SIMPLE_PASSWORD` 同时供给 minio 与 mysql8。
+
+### 数据加密密钥不能当作普通口令轮换
+
+`TOTP_ENCRYPTION_KEY`、`A6POOL_ENC_KEY`、`PTDOC_DATA_KEY` 这类是**数据加密密钥**。直接换掉，库里已有的密文就解不开了。轮换必须先做迁移：用旧钥解密 → 用新钥重新加密 → 回写，再切换密钥。单纯的 secret 轮换清单里不应该包含它们。
+
 ### 缺少 GitHub Actions secret
 
 ```text
