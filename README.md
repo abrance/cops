@@ -30,7 +30,7 @@
 
 | 应用 | 容器 | 镜像 | 说明 |
 | --- | --- | --- | --- |
-| `lems-cloud3` | `lems`、`emsdevice` | `ghcr.io/abrance/ems:v1.0.94`、`ghcr.io/abrance/emsdevice:v1.0.64` | cloud3（k8s），入口 `https://ems.xiaoyxq.top`；**有状态**，SQLite 与 Prometheus TSDB 在 PVC `cops/lems-data`（10Gi）；emsdevice 是 ess_demo Modbus 从站，lems 以 Service 名 `emsdevice:1502` 访问它 |
+| `lems-cloud3` | `lems`、`emsdevice` | `ghcr.io/abrance/ems:v1.0.95`、`ghcr.io/abrance/emsdevice:v1.0.64` | cloud3（k8s），入口 `https://ems.xiaoyxq.top`；**有状态**，SQLite 与 Prometheus TSDB 在 PVC `cops/lems-data`（10Gi）；emsdevice 是 ess_demo Modbus 从站，lems 以 Service 名 `emsdevice:1502` 访问它 |
 | `model-ocr` | `model-ocr` | `ghcr.chenby.cn/abrance/modelman-ocr` | PP-OCR 文字识别服务（MNN/CPU）；已迁 cloud3（k8s），lems 经公网入口 `https://ocr.xiaoyxq.top` 调用；源码仓库 [abrance/modelman](https://github.com/abrance/modelman) |
 | `model-logcluster` | `model-logcluster` | `ghcr.io/abrance/modelman-logcluster:v0.1.1-4c4f4e1` | Drain3 日志模板聚类服务（Python/FastAPI）；cloud3（k8s），公网入口 `https://logcluster.xiaoyxq.top`（Traefik + letsencrypt），集群内 ClusterIP `model-logcluster:8080`；**有状态**，Drain 模板树持久化在 PVC `cops/model-logcluster-state-v2`（2Gi，local-path）；源码仓库 [abrance/modelman](https://github.com/abrance/modelman) |
 | `ptdoc` | `ptdoc` | `ghcr.chenby.cn/abrance/ptdoc` | Markdown 文档站；数据保留在 `/opt/ptdoc` |
